@@ -74,8 +74,8 @@ def main() -> None:
     out_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("_demo_docs")
     paths = build(out_dir)
     print(f"[make_demo_docs] clean={paths['clean']}")
-    print(f"[make_demo_docs] leak ={paths['leak']}  (含 24 位演示令牌，长度：{len(paths['token'])} 位)")
-    print("[make_demo_docs] 令牌本体只在进程内存在，此处不打印、不落盘。")
+    print(f"[make_demo_docs] leak ={paths['leak']}  (carries a 24-char demo token, length: {len(paths['token'])})")
+    print("[make_demo_docs] the token exists in-process only; it is never printed or written to disk in clear.")
 
 
 if __name__ == "__main__":

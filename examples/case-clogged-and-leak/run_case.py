@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""10 分钟案例：一次把「淤塞」和「明文密钥」两件事同时演示掉。
+"""Ten-minute case: demonstrate clogging and a plaintext leaked credential in one run.
 
-跑三件事，每件都以公开版基线为判据（对不上就停，不调参数凑）：
+Three assertions, each held to the public-repo baseline (if a value does not match,
+stop — never tune parameters to make it pass):
 
-1. 基线复现：交错排程（默认 `--stagger`）生成事件流，
-   断言 71 行 + sha256 `31531e32…`，即公开仓文档写的基线。
-2. 淤塞对照：同一批语料切到 `--no-stagger`（replay 批量回放通道），
-   看五条河道 `C_den` 从 0.5000–0.6667 抬到 1.0000、`gold_hist` 出现 `clogged:1`。
-3. G1 拦截：现场生成一份埋了 24 位假令牌的 .docx，跑 `--scan-file`，
-   断言 `BLOCKED_CREDENTIAL`、`admitted_events=0`，且令牌串不回显。
+1. Baseline reproduction: default staggered scheduling must produce 71 lines with
+   sha256 `31531e32…`, the baseline stated in the public repo docs.
+2. Clogging comparison: same corpus on the replay channel (`--no-stagger`) pushes
+   all five channels from C_den 0.5000–0.6667 to 1.0000 and raises `clogged:1`.
+3. G1 interception: a generated .docx carrying a 24-char fake token must be
+   `BLOCKED_CREDENTIAL` with `admitted_events=0`, and the token must never be echoed.
 
-用法（在仓库根目录）：
+Usage (from the repository root):
     python3 examples/case-clogged-and-leak/run_case.py
 
-只读核心文件，不做任何写入；所有产物落在临时目录，跑完即弃。
+Read-only on the core files; everything lands in a temporary directory and is discarded.
 """
 from __future__ import annotations
 
@@ -60,7 +61,7 @@ def fmt_cden(v: float) -> str:
 def main() -> int:
     failures: list[str] = []
     if not SANDBOX.exists():
-        print(f"找不到 {SANDBOX}，请在仓库根目录运行。")
+        print(f"Sandbox not found: {SANDBOX}. Run this from the repository root.")
         return 2
 
     work = Path(tempfile.mkdtemp(prefix="mfd_case_"))
@@ -68,51 +69,52 @@ def main() -> int:
         (work / "simulation" / "events").mkdir(parents=True, exist_ok=True)
 
         print("=" * 66)
-        print("步骤 1 / 3 · 基线复现（交错排程，默认通道）")
+        print("Step 1/3 · Baseline reproduction (staggered = default channel)")
         print("=" * 66)
         _, st = run_sandbox(
             work, ["--out", "simulation/events/wuxing_events.jsonl"]
         )
         sha_st = st.get("out_sha256", "")
         lines_st = st.get("out_lines", -1)
-        print(f"  行数      : {lines_st}   （期望 {EXPECT_LINES}）")
-        print(f"  sha256    : {sha_st[:16]}…  （期望 {EXPECT_STAGGER_SHA[:16]}…）")
+        print(f"  lines     : {lines_st}   (expected {EXPECT_LINES})")
+        print(f"  sha256    : {sha_st[:16]}…  (expected {EXPECT_STAGGER_SHA[:16]}…)")
         if lines_st != EXPECT_LINES:
-            failures.append(f"交错通道行数 {lines_st} != {EXPECT_LINES}")
+            failures.append(f"stagger channel line count {lines_st} != {EXPECT_LINES}")
         if sha_st != EXPECT_STAGGER_SHA:
-            failures.append("交错通道 sha256 与公开版基线不一致")
+            failures.append("stagger channel sha256 does not match the public baseline")
 
         print()
         print("=" * 66)
-        print("步骤 2 / 3 · 淤塞对照（交错 vs 批量回放）")
+        print("Step 2/3 · Clogging comparison (stagger vs bulk replay)")
         print("=" * 66)
         _, rp = run_sandbox(
             work, ["--no-stagger", "--out", "simulation/events/wuxing_replay.jsonl"]
         )
         if rp.get("out_sha256") != NOTE_REPLAY_SHA:
-            print(f"  提示：回放通道 sha256={str(rp.get('out_sha256'))[:16]}… 与测试机记录不同"
-                  "（不影响结论，只作留痕）")
-        print(f"  {'河道':<6}{'交错 C_den':>12}{'回放 C_den':>12}   {'交错 gold':<22}{'回放 gold'}")
+            print(f"  note: replay sha256={str(rp.get('out_sha256'))[:16]}… differs from the test-machine record"
+                  " (informational only, does not affect the conclusion)")
+        print(f"  {'channel':<8}{'stagger C_den':>14}{'replay C_den':>13}   {'stagger gold':<22}{'replay gold'}")
         for el in ("WOOD", "FIRE", "EARTH", "METAL", "WATER"):
             s_el = st["active_channel"]["per_element"][el]
             r_el = rp["replay_channel_cden"][el]
             print(
-                f"  {el:<6}{fmt_cden(s_el['C_den']):>12}{fmt_cden(r_el['C_den']):>12}   "
+                f"  {el:<8}{fmt_cden(s_el['C_den']):>14}{fmt_cden(r_el['C_den']):>13}   "
                 f"{json.dumps(s_el['gold_hist'], ensure_ascii=False):<22}"
                 f"{json.dumps(r_el['gold_hist'], ensure_ascii=False)}"
             )
             if r_el["C_den"] != 1.0 or r_el["gold_hist"].get("clogged", 0) != 1:
-                failures.append(f"回放通道 {el} 未复现 C_den=1.0 / clogged:1")
+                failures.append(f"replay channel {el} failed to reproduce C_den=1.0 / clogged:1")
             if s_el["gold_hist"].get("clogged", 0) != 0:
-                failures.append(f"交错通道 {el} 出现 clogged（不该出现）")
+                failures.append(f"stagger channel {el} shows clogged (should not)")
         print()
-        print("  读法：交错通道 METAL=0.5000、其余 0.6667，gold 只有 normal:44 —— 河道是疏的；")
-        print("        切到批量回放，五条河道全部 1.0000，并冒出 clogged:1 / normal:16 —— 同轮把原子")
-        print("        堆进同一条河道，连出了完全图。淤塞是排程造出来的，不是语料本身坏了。")
+        print("  Reading: stagger = METAL 0.5000, others 0.6667, gold only normal:44 — channels are loose;")
+        print("           switching to bulk replay pushes all five channels to 1.0000 and raises")
+        print("           clogged:1 / normal:16 — atoms piled into one channel in one round form a")
+        print("           complete graph. Clogging is manufactured by the scheduler, not by the corpus.")
 
         print()
         print("=" * 66)
-        print("步骤 3 / 3 · G1 凭证闸门（干净件应放行，埋令牌件应拦截）")
+        print("Step 3/3 · G1 credential gate (clean passes, leaked blocks)")
         print("=" * 66)
         demo = make_demo_docs.build(work / "inbox")
         _, g1 = run_sandbox(
@@ -127,26 +129,26 @@ def main() -> int:
         leak_rep = next((r for r in scans if r["file"] == demo["leak"].name), {})
         clean_rep = next((r for r in scans if r["file"] == demo["clean"].name), {})
         if leak_rep.get("status") != "BLOCKED_CREDENTIAL":
-            failures.append("埋令牌的 .docx 未被 G1 拦截")
+            failures.append("leaked .docx was not blocked by G1")
         if leak_rep.get("admitted_events") != 0:
-            failures.append("被拦截文件仍有事件入流")
+            failures.append("blocked file still admitted events")
         if clean_rep.get("status") != "CLEAN":
-            failures.append("干净文件被误伤")
+            failures.append("clean file was blocked by mistake")
         raw_stdout = json.dumps(g1, ensure_ascii=False)
         if demo["token"] in raw_stdout:
-            failures.append("令牌串被回显到输出里")
-        print(f"  令牌回显检查: {'未回显（只写 <REDACTED>）' if demo['token'] not in raw_stdout else '失败——令牌被打印'}")
+            failures.append("token string was echoed into the output")
+        print(f"  token echo check: {'not echoed (only <REDACTED>)' if demo['token'] not in raw_stdout else 'FAILED — token printed'}")
 
         print()
         print("=" * 66)
         if failures:
-            print("结果：FAIL —— 下面几条对不上，停下查，不要调参数凑：")
+            print("RESULT: FAIL — these checks did not match. Stop and investigate; do not tune parameters to pass:")
             for f in failures:
                 print(f"  - {f}")
             return 1
-        print("结果：PASS —— 71 行 / 基线 sha 一致；回放通道五河道 C_den=1.0、clogged:1；")
-        print("      G1 拦下埋令牌 .docx 且 0 事件入流、令牌未回显；干净件正常放行。")
-        print("边界：本案例只证明「入口闸门 + 排程 + 可复现」成立，不证明任何内容的准确性。")
+        print("RESULT: PASS — 71 lines / baseline sha match; replay channel five channels C_den=1.0, clogged:1;")
+        print("        G1 blocked the leaked .docx with 0 events admitted and no token echo; clean file passed.")
+        print("Boundary: this case proves only entry gate + scheduling + reproducibility, nothing about content accuracy.")
         return 0
     finally:
         shutil.rmtree(work, ignore_errors=True)
