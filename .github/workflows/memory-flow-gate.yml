@@ -1,0 +1,27 @@
+name: Memory Flow Gate CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate-check:
+    name: G1 / G5 / Reproducibility Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Memory Flow Governance Gate
+        uses: ./
+        with:
+          expected_sandbox_sha256_prefix: "1f32725b"
+          run_self_test: "true"
+
+      - name: Run 10-minute onboarding case
+        run: python3 examples/case-clogged-and-leak/run_case.py
