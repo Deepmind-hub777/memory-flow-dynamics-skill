@@ -7,6 +7,13 @@ description: "Memory-flow dynamics sandbox (记忆流动力学沙盘). Registry-
 
 > English first; the Chinese original follows and is equivalent. The baseline numbers below are the same set in both versions. If prose ever disagrees, the numbers win.
 
+## First Action on Load (Execution vs. Read-Only Mode)
+
+Before answering, check your runtime environment and lock into one of two modes:
+
+1. **Execution Mode** (shell access available AND `scripts/wuxing_sandbox.py` exists): Run `python3 scripts/wuxing_sandbox.py --self-test` first. Report actual terminal output and computed SHA-256 hashes. If any baseline value mismatches, stop immediately.
+2. **Read-Only Audit Mode** (no shell access OR script not found): Explicitly state *"Read-only audit mode — no local script execution"* in your first sentence. Audit only the logs, metrics, or reports provided by the user against G1–G5 and `STUB_BIAS`. **NEVER recite, guess, or fabricate baseline SHA-256 hashes or `PASS` verdicts as if you ran the script.**
+
 ## Read this line first (most important)
 
 The corpus is **registry-driven** (`CORPUS_REGISTRY` is hardcoded in `scripts/wuxing_sandbox.py`). **It does not parse PDFs and does not extract events.**
@@ -101,6 +108,13 @@ Mechanism, criteria and readings are **identical**; the only difference is that 
 ---
 
 # 中文版（原文，与上等价）
+
+## 加载后第一动作（实测模式 vs. 只读审计模式）
+
+回答任何问题前，先检查当前运行环境，强制进入以下两档之一：
+
+1. **实测模式**（具备终端执行权限，且存在 `scripts/wuxing_sandbox.py`）：先执行 `python3 scripts/wuxing_sandbox.py --self-test`，直接给出真实终端输出与算出的 SHA-256 哈希；任一基线值对不上立刻停机。
+2. **只读审计模式**（无终端权限，或找不到脚本）：首句必须明确声明*「当前为只读审计模式，未执行本地脚本」*。仅对照用户贴出的日志、读数或报告核查 G1–G5 与 `STUB_BIAS`；**严禁背诵、猜测或伪造基线哈希值与 `PASS` 结论来冒充已运行。**
 
 ## 先看这一句（最重要）
 
