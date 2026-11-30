@@ -34,7 +34,7 @@
 * **Artifact Fingerprints (SHA-256)**:
   * `scripts/wuxing_sandbox.py`: `1f32725b…` (`41,970` B)
   * `wuxing_events.jsonl`: `31531e32…` (`71` lines)
-  * `SKILL.md`: `fc0f61192ac792b9…` (`11,786` B)
+  * `SKILL.md`: `0218f0db02587b76…` (`13,281` B)
 * **Channel Dynamics Comparison**:
 
 | Channel Mode | `C_den` (Connectivity Density) | `gold_hist` Distribution | Gate Diagnostics (as exposed by CLI) |
@@ -85,7 +85,7 @@
 * **关键产物指纹（SHA-256）**：
   * `scripts/wuxing_sandbox.py`：`1f32725b…`（`41,970` B）
   * `wuxing_events.jsonl`：`31531e32…`（`71` 行）
-  * `SKILL.md`：`fc0f61192ac792b9…`（`11,786` B）
+  * `SKILL.md`：`0218f0db02587b76…`（`13,281` B）
 * **双通道动力学对照**：
 
 | 通道模式 | `C_den`（连通密度） | `gold_hist` 状态分布 | 闸门诊断项（按 CLI 实际输出） |
