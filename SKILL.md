@@ -1,9 +1,106 @@
 ---
 name: memory-flow-dynamics
-description: 记忆流动力学沙盘。用语料登记表驱动，验证「流速 / 沉淀 / 淤塞 / 连通」四类读数是否可复现，并强制过 G1 凭证闸门。适用于审计记忆治理结论、复核第三方报告里的读数、或检验某批语料会不会把河道堵死；不适用于把任意 PDF 自动抽成事件流（本 Skill 不解析原文）。
+description: "Memory-flow dynamics sandbox (记忆流动力学沙盘). Registry-driven: checks whether flow / sediment / clogging / connectivity readings are reproducible, and enforces the G1 credential gate. Use it to audit memory-governance conclusions, re-check readings in someone else's report, or test whether a corpus batch clogs the channels; do NOT use it to turn arbitrary PDFs into an event stream (it never parses source documents)."
 ---
 
-# memory-flow-dynamics · 记忆流动力学沙盘
+# memory-flow-dynamics · Memory Flow Dynamics Sandbox
+
+> English first; the Chinese original follows and is equivalent. The baseline numbers below are the same set in both versions. If prose ever disagrees, the numbers win.
+
+## Read this line first (most important)
+
+The corpus is **registry-driven** (`CORPUS_REGISTRY` is hardcoded in `scripts/wuxing_sandbox.py`). **It does not parse PDFs and does not extract events.**
+
+- What it answers: *"Given this already-registered corpus, are the dynamics conclusions correct, and can they be reproduced?"*
+- What it cannot answer: *"What happens if I drop these new documents in?"*
+
+The first thing any model must establish after loading this skill: **am I holding a registry, or raw files?** If raw files, build the ingest layer first (`pdftotext -layout` → extract anchors → events). Otherwise you will get a beautiful output while believing the system is connected end to end.
+
+## Install
+
+Drop the whole directory into the skill folder of any agent that supports `SKILL.md`, e.g.:
+
+```bash
+git clone https://github.com/Deepmind-hub777/memory-flow-dynamics-skill.git
+cp -r memory-flow-dynamics-skill ~/.doubao/skills/memory-flow-dynamics   # or .agents/skills/
+```
+
+Python 3 standard library only: no third-party packages, no network calls, no credentials.
+
+## When to use
+
+- Re-auditing readings in a "memory governance / corpus sandbox" report to see if they are reproducible.
+- Running the full-chain regression in this directory (`--self-test`).
+- Health-checking a batch of new material at the entry gate (credentials, mojibake, out-of-bounds writes).
+- Determining whether "same-round bulk writes" manufacture `clogged` channels.
+
+## When NOT to use
+
+- Need to actually ingest new PDFs / corpora into events → this skill does not cover the ingest layer; bring your own extractor.
+- Need an "accuracy / zero-hallucination" promise → this repo makes no such claim. It only promises same-input-same-output, reproducible, auditable.
+
+## Quick start
+
+```bash
+# 1) Full-chain regression (two runs must be byte-identical)
+python3 scripts/wuxing_sandbox.py --self-test > /tmp/a.txt
+python3 scripts/wuxing_sandbox.py --self-test > /tmp/b.txt
+cmp /tmp/a.txt /tmp/b.txt && echo IDENTICAL
+
+# 2) Generate the event stream (must land under simulation/, otherwise it refuses to run)
+python3 scripts/wuxing_sandbox.py --out simulation/events/wuxing_events.jsonl
+
+# 3) Entry-gate health check (single file)
+python3 scripts/wuxing_sandbox.py --scan-file path/to/file.docx
+
+# 4) Stagger vs replay channel comparison
+python3 scripts/wuxing_sandbox.py --stagger      # on by default
+python3 scripts/wuxing_sandbox.py --no-stagger   # force the replay channel
+```
+
+## Acceptance baseline (every line must match after any change)
+
+| Item | Expected |
+|---|---|
+| Two `--self-test` runs | byte-identical |
+| `scripts/wuxing_sandbox.py` | 41,970 B, sha256 `1f32725b61972d47…` |
+| `simulation/events/wuxing_events.jsonl` | 71 lines, sha256 `31531e32e003866b…` |
+| Stagger channel `C_den` | `per_element` 0.5–0.6667, `gold_hist` only `normal: 44`, no `clogged` |
+| Replay channel `C_den` | 1.0, each of the five channels one round `clogged:1 / normal:16` |
+| G1 hit case | `BLOCKED_CREDENTIAL`, `admitted_events=0`, token string occurs 0 times in any output |
+
+If a number does not match: **stop. Do not tune it until it passes.** These numbers are criteria, not targets.
+
+## The four gates
+
+- **G1 credentials**: direct text scan; for `.docx/.xlsx/.pptx`, unzip first and scan `word|xl|ppt/*.xml`. A hit on `ghp_` / `github_pat_` / `ghs_` / `sk-` / `AKIA` / `PRIVATE KEY` → `BLOCKED_CREDENTIAL`: that file contributes 0 events, the log only writes `<REDACTED>`, and the snippet, its length and any prefix/suffix are never echoed.
+- **G3 staggering**: within one `round`, a single channel gets at most 1 new atom; `round(doc_i,k)=base_i+k*stride`, with `base_i=i mod 5` and `stride=5`. Bulk replay runs on its own `replay` channel and `C_den` is computed separately.
+- **G4 E3 accounting**: offline, with no `ARCHIVED` or human-rejection transitions, `R_p^pool` is constantly 1.0 → label it `STUB_BIAS (unavailable offline)` and **never quote it as a conclusion**; only `R_p^conv` may compare channels.
+- **G5 baseline lock**: record sha256 before touching any existing file; new requirements go into a separate v-next file, never overwriting a baseline.
+
+## Pitfalls (all of them were hit for real)
+
+1. `pdftotext` without `-layout` flattens the column blocks and destroys every anchor.
+2. Whitelist matching such as `WLD-[1-5]` never hits real floats (`WLD` 3.0–5.0).
+3. An "anchor ±2 lines" window drops upstream G numbers; use anchor-delimited bands instead.
+4. Using a Chinese-language cell as a node boundary crashes: node 07's Chinese cell is empty in the text layer.
+5. Traditional-Chinese originals write `生機` and fail against the simplified pattern `生机`. Normalize traditional↔simplified **for matching only**; keep the original characters in any output.
+6. Long code pasted into a model chat window gets truncated mid f-string and `ast.parse` fails outright — always deliver in parts.
+7. Same-round packing artificially creates complete-graph clogging (`C_den=1.0`). That is a scheduling problem, not a parameter problem.
+
+## How this edition differs from the private master
+
+Mechanism, criteria and readings are **identical**; the only difference is that two labels under copyright protection were desensitized (names recorded as 「汪氏」/「彭氏」, internal ids as `CN_WANG_SHI` / `YIN_PENG_SHI`). Hashes therefore differ from the master. Use the baseline table above; never compare the public edition against master hashes.
+
+## Distribution and license
+
+- What ships is this repo: `SKILL.md` + `scripts/wuxing_sandbox.py`. No corpus text, no private governance docs.
+- Code is MIT (see `LICENSE`); this document is CC BY 4.0.
+- The sandbox carries a desensitized registry only; it does not grant any rights to the underlying corpus. Clear copyright yourself before quoting source text.
+
+---
+
+# 中文版（原文，与上等价）
 
 ## 先看这一句（最重要）
 
