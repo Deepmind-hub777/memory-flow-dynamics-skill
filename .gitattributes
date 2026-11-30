@@ -1,0 +1,13 @@
+# 强制工作树使用 LF 换行，所有平台一致。
+#
+# 背景：Windows 默认 core.autocrlf=true，checkout 时会把文本转成 CRLF，
+# 于是 sha256sum 出来的值与公开基线（README / SKILL.md 里那组 1f32725b…）
+# 对不上，读者会误判为"基线漂移"。本文件把工作树锁死为 LF。
+#
+# 注：本文件不改变仓库里已存储的内容，公开基线哈希保持不变。
+
+* text=auto eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
