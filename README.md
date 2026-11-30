@@ -36,6 +36,18 @@ python3 scripts/wuxing_sandbox.py --no-stagger           # replay-channel compar
 
 Baselines are in the "Acceptance baseline" table of `SKILL.md`. If a number does not match, stop — do not tune it until it passes.
 
+## Use it as a CI gate (5 lines)
+
+```yaml
+- name: Memory Flow Governance Gate
+  uses: Deepmind-hub777/memory-flow-dynamics-skill@main
+  with:
+    run_self_test: "true"
+    scan_files: "docs/report.docx notes/handoff.md"
+```
+
+What it actually does, and one thing worth knowing: the sandbox is a **reporting tool**, so it exits `0` even when it finds a credential. The gate step parses the `g1_scans` statuses and **turns `BLOCKED_CREDENTIAL` into a red build** — otherwise the whole gate would be decoration. It also enforces the G5 baseline hash (`1f32725b…`) and runs `--self-test` twice with `cmp`.
+
 ## Ten-minute demo
 
 `examples/case-clogged-and-leak/` reproduces, in one command, both a clogged channel and a leaked credential, and asserts the published baseline hashes. See its own README.
@@ -81,6 +93,18 @@ python3 scripts/wuxing_sandbox.py --no-stagger           # 回放通道对照
 ```
 
 验收基线见 `SKILL.md` 的「验收基线」表。数值对不上就停，不要调数让它过。
+
+## 接进 CI（5 行）
+
+```yaml
+- name: Memory Flow Governance Gate
+  uses: Deepmind-hub777/memory-flow-dynamics-skill@main
+  with:
+    run_self_test: "true"
+    scan_files: "docs/report.docx notes/handoff.md"
+```
+
+它实际做什么、以及一件值得知道的事：沙盘是**报告型工具**，命中凭证时也返回退出码 `0`。所以门禁步骤会解析 `g1_scans` 里的状态，把 `BLOCKED_CREDENTIAL` **转成红灯构建**——否则整套门禁只是装饰。它同时锁 G5 基线哈希（`1f32725b…`），并跑两次 `--self-test` 做 `cmp`。
 
 ## 十分钟演示
 
