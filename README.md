@@ -1,5 +1,53 @@
 # memory-flow-dynamics-skill
 
+A **memory-flow dynamics sandbox** that any agent supporting `SKILL.md` can load directly. It checks whether the readings in a corpus-governance report are actually reproducible, and it enforces a credential gate on the way in.
+
+> English first; the Chinese version follows below and is equivalent.
+
+## What it is
+
+It splits an **already-registered** corpus into five channels along the wuxing (five-phase) graph (5 generating + 5 restraining edges), runs 30 simulation rounds, and reports: flow-velocity overruns, clogging (`clogged`), discrete-vs-continuous deviation, connectivity, and the G1 credential scan.
+
+Same input, same output. Two `--self-test` runs are byte-identical, and results match across machines (Windows / Linux).
+
+## What it is not
+
+- **It never parses PDFs.** The corpus is a hardcoded registry inside the script; it does not read source files or extract events. Feed it a fresh document and you will get a handsome output while wrongly believing the pipeline works — that is the worst failure mode.
+- **It makes no "accuracy / zero-hallucination" claim.** It promises exactly three things: same input → same output, reproducible, auditable.
+- It contains no corpus text. In this public edition, two personal-name labels are desensitized (「汪氏」/「彭氏」, internal ids `CN_WANG_SHI` / `YIN_PENG_SHI`).
+
+## Install
+
+```bash
+git clone https://github.com/Deepmind-hub777/memory-flow-dynamics-skill.git
+cp -r memory-flow-dynamics-skill ~/.agents/skills/memory-flow-dynamics
+```
+
+Put it into the skill directory of the agent you use (`SKILL.md` and `scripts/` side by side). Python 3 standard library only — no dependencies, no network calls.
+
+## Run
+
+```bash
+python3 scripts/wuxing_sandbox.py --self-test          # regression; two runs must match
+python3 scripts/wuxing_sandbox.py --out simulation/events/wuxing_events.jsonl
+python3 scripts/wuxing_sandbox.py --scan-file some.docx  # G1 credential gate
+python3 scripts/wuxing_sandbox.py --no-stagger           # replay-channel comparison
+```
+
+Baselines are in the "Acceptance baseline" table of `SKILL.md`. If a number does not match, stop — do not tune it until it passes.
+
+## Ten-minute demo
+
+`examples/case-clogged-and-leak/` reproduces, in one command, both a clogged channel and a leaked credential, and asserts the published baseline hashes. See its own README.
+
+## License
+
+Code is MIT (see `LICENSE`); documentation is CC BY 4.0.
+
+---
+
+# 中文版
+
 一个可被任意支持 SKILL.md 的模型直接加载的「记忆流动力学沙盘」。用来核查语料治理报告里的读数是不是可复现的，并强制过凭证闸门。
 
 ## 它是什么
@@ -33,6 +81,10 @@ python3 scripts/wuxing_sandbox.py --no-stagger           # 回放通道对照
 ```
 
 验收基线见 `SKILL.md` 的「验收基线」表。数值对不上就停，不要调数让它过。
+
+## 十分钟演示
+
+`examples/case-clogged-and-leak/`，一条命令同时复现「河道淤塞」与「明文密钥泄漏」，并当天断言公开仓基线哈希。详见该目录自己的 README。
 
 ## 许可
 
