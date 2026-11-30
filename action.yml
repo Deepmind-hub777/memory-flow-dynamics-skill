@@ -1,0 +1,147 @@
+name: "Memory Flow Governance Gate"
+description: "Deterministic CI gate for memory-flow-dynamics: G1 credential scan, G5 baseline SHA-256 lock, and byte-for-byte --self-test reproducibility."
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  sandbox_script:
+    description: "Path to wuxing_sandbox.py (defaults to the script bundled with this action)."
+    required: false
+    default: ""
+  expected_sandbox_sha256_prefix:
+    description: "G5 baseline lock: expected SHA-256 prefix of wuxing_sandbox.py. Set empty to skip."
+    required: false
+    default: "1f32725b"
+  run_self_test:
+    description: "Run --self-test twice and require byte-for-byte identity."
+    required: false
+    default: "true"
+  scan_files:
+    description: "Whitespace- or newline-separated file paths to check with G1 (--scan-file). Paths with spaces are not supported."
+    required: false
+    default: ""
+  allow_baseline_drift:
+    description: "Set to 'true' only when intentionally upgrading the baseline; otherwise a hash change is a hard failure."
+    required: false
+    default: "false"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Resolve sandbox script path
+      id: resolve
+      shell: bash
+      env:
+        INPUT_SCRIPT: ${{ inputs.sandbox_script }}
+      run: |
+        set -euo pipefail
+        python3 --version || { echo "::error::python3 is required by the gate"; exit 1; }
+        if [ -n "${INPUT_SCRIPT}" ]; then
+          SCRIPT_PATH="${INPUT_SCRIPT}"
+        else
+          SCRIPT_PATH="${{ github.action_path }}/scripts/wuxing_sandbox.py"
+        fi
+        if [ ! -f "${SCRIPT_PATH}" ]; then
+          echo "::error::Sandbox script not found: ${SCRIPT_PATH}"
+          exit 1
+        fi
+        echo "script_path=${SCRIPT_PATH}" >> "$GITHUB_OUTPUT"
+
+    - name: G5 Baseline Lock (SHA-256)
+      if: ${{ inputs.expected_sandbox_sha256_prefix != '' }}
+      shell: bash
+      env:
+        EXPECTED_PREFIX: ${{ inputs.expected_sandbox_sha256_prefix }}
+        ALLOW_DRIFT: ${{ inputs.allow_baseline_drift }}
+        SCRIPT_PATH: ${{ steps.resolve.outputs.script_path }}
+      run: |
+        set -euo pipefail
+        ACTUAL_SHA=$(sha256sum "${SCRIPT_PATH}" | awk '{print $1}')
+        echo "Sandbox SHA-256: ${ACTUAL_SHA} (${SCRIPT_PATH})"
+        if [[ "${ACTUAL_SHA}" != "${EXPECTED_PREFIX}"* ]]; then
+          if [ "${ALLOW_DRIFT}" = "true" ]; then
+            echo "::warning::G5 baseline drift allowed by input allow_baseline_drift=true (expected ${EXPECTED_PREFIX}…, got ${ACTUAL_SHA})"
+            printf 'drift=allowed\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::G5 Baseline Lock FAILED: expected prefix ${EXPECTED_PREFIX}, got ${ACTUAL_SHA}. If this change is intentional, bump the baseline and set allow_baseline_drift=true."
+            exit 1
+          fi
+        else
+          echo "G5 Baseline Lock: PASS"
+        fi
+
+    - name: Deterministic Self-Test (byte-for-byte)
+      if: ${{ inputs.run_self_test == 'true' }}
+      shell: bash
+      env:
+        SCRIPT_PATH: ${{ steps.resolve.outputs.script_path }}
+      run: |
+        set -euo pipefail
+        A="$(mktemp)"; B="$(mktemp)"
+        python3 "${SCRIPT_PATH}" --self-test > "${A}"
+        python3 "${SCRIPT_PATH}" --self-test > "${B}"
+        if ! cmp -s "${A}" "${B}"; then
+          echo "::error::Self-test determinism FAILED: two runs differ"
+          diff -u "${A}" "${B}" | head -40 || true
+          exit 1
+        fi
+        echo "Self-Test Determinism: IDENTICAL (PASS)"
+
+    - name: G1 Credential Gate (--scan-file)
+      if: ${{ inputs.scan_files != '' }}
+      shell: bash
+      env:
+        SCAN_FILES: ${{ inputs.scan_files }}
+        SCRIPT_PATH: ${{ steps.resolve.outputs.script_path }}
+      run: |
+        set -euo pipefail
+        # The sandbox reports BLOCKED_CREDENTIAL but still exits 0 (it is a reporting tool,
+        # not a CI gate). This step turns that report into a real failure — that is the whole
+        # point of the gate, so the parsing below is mandatory, not cosmetic.
+        OUT="$(mktemp)"
+        FOUND=0
+        : > "${OUT}"
+        for target in ${SCAN_FILES}; do
+          if [ ! -f "${target}" ]; then
+            echo "::error::G1 scan target not found: ${target}"
+            exit 1
+          fi
+          echo "Scanning (G1): ${target}"
+          python3 "${SCRIPT_PATH}" --scan-file "${target}" >> "${OUT}"
+          FOUND=$((FOUND+1))
+        done
+        python3 - "${OUT}" <<'PY'
+        import json, re, sys
+
+        raw = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+        for line in raw.splitlines():
+            if line.startswith("[G1]"):
+                print(line)
+        brace = raw.find("{")
+        if brace < 0:
+            print("::error::G1 gate could not parse sandbox output")
+            sys.exit(1)
+        payload = json.loads(raw[brace:])
+        scans = payload.get("g1_scans", [])
+        if not scans:
+            print("::error::G1 gate produced no scan records")
+            sys.exit(1)
+        blocked = [s for s in scans if s.get("status") != "CLEAN"]
+        for s in blocked:
+            print(f"::error::G1 BLOCKED: {s.get('file')} status={s.get('status')}")
+        if blocked:
+            sys.exit(1)
+        print(f"G1 Credential Gate: PASS ({len(scans)} file(s) CLEAN)")
+        PY
+
+    - name: Gate summary
+      if: always()
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf '## Memory Flow Governance Gate\n\n' >> "$GITHUB_STEP_SUMMARY"
+        printf -- '- script: `%s`\n' "${{ steps.resolve.outputs.script_path }}" >> "$GITHUB_STEP_SUMMARY"
+        printf -- '- G5 baseline prefix: `%s`\n' "${{ inputs.expected_sandbox_sha256_prefix }}" >> "$GITHUB_STEP_SUMMARY"
+        printf -- '- self-test: `%s`\n' "${{ inputs.run_self_test }}" >> "$GITHUB_STEP_SUMMARY"
+        printf -- '- scanned files: `%s`\n' "${{ inputs.scan_files }}" >> "$GITHUB_STEP_SUMMARY"
